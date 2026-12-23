@@ -1,0 +1,159 @@
+name: smart-parking-alpr
+
+services:
+  # 1. Cơ sở dữ liệu PostgreSQL 16 (9 bảng + pgcrypto + pg_trgm + seed data)
+  postgres:
+    image: postgres:16-alpine
+    container_name: alpr_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-alpr_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-alpr_secret_password}
+      POSTGRES_DB: ${POSTGRES_DB:-alpr_db}
+      TZ: Asia/Ho_Chi_Minh
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ../contracts/db/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-alpr_user} -d ${POSTGRES_DB:-alpr_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - alpr_net
+
+  # 2. MinIO Object Storage (Lưu ảnh theo object_key trong bucket alpr-evidence)
+  minio:
+    image: minio/minio:latest
+    container_name: alpr_minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minio_admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minio_secret_password}
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - alpr_net
+
+  # 3. Job khởi tạo Bucket & Lifecycle (Tự xóa sessions/ sau 45 ngày)
+  minio-init:
+    image: minio/mc:latest
+    container_name: alpr_minio_init
+    restart: "no"
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ENDPOINT: minio
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minio_admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minio_secret_password}
+      MINIO_BUCKET: ${MINIO_BUCKET:-alpr-evidence}
+      MINIO_SESSIONS_RETENTION_DAYS: ${MINIO_SESSIONS_RETENTION_DAYS:-45}
+    volumes:
+      - ./minio/init-bucket.sh:/scripts/init-bucket.sh:ro
+    # Loại bỏ ký tự \r phòng trường hợp checkout trên Windows với autocrlf=true
+    entrypoint: ["/bin/sh", "-c", "tr -d '\\r' < /scripts/init-bucket.sh | /bin/sh"]
+    networks:
+      - alpr_net
+
+  # 4. Backend & Real-time (NestJS + Socket.IO — Triển khai tại TASK-04)
+  backend:
+    build:
+      context: ../modules/backend
+      dockerfile: Dockerfile
+    container_name: alpr_backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      PORT: ${BACKEND_PORT:-4000}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-alpr_user}:${POSTGRES_PASSWORD:-alpr_secret_password}@postgres:5432/${POSTGRES_DB:-alpr_db}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-alpr_internal_secret_key_change_me_2026}
+      JWT_SECRET: ${JWT_SECRET:-alpr_jwt_secret_key_change_me_in_production_2026}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-12h}
+      MINIO_ENDPOINT: minio
+      MINIO_PORT: 9000
+      MINIO_USE_SSL: "false"
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minio_admin}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minio_secret_password}
+      MINIO_BUCKET: ${MINIO_BUCKET:-alpr-evidence}
+      AI_SERVICE_INTERNAL_URL: http://ai-service:8000
+      CAMERA_OFFLINE_THRESHOLD_SEC: ${CAMERA_OFFLINE_THRESHOLD_SEC:-90}
+    ports:
+      - "${BACKEND_PORT:-4000}:4000"
+    networks:
+      - alpr_net
+
+  # 5. AI Service (FastAPI + ONNX + PaddleOCR + Supervision — TASK-02 & TASK-03)
+  ai-service:
+    build:
+      context: ../modules/ai-service
+      dockerfile: Dockerfile
+    container_name: alpr_ai_service
+    restart: unless-stopped
+    depends_on:
+      minio:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    environment:
+      PORT: ${AI_SERVICE_PORT:-8000}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-alpr_internal_secret_key_change_me_2026}
+      BACKEND_INTERNAL_URL: http://backend:4000/api/v1
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minio_admin}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minio_secret_password}
+      MINIO_BUCKET: ${MINIO_BUCKET:-alpr-evidence}
+      MINIO_SECURE: "false"
+      YOLO_ONNX_MODEL_PATH: ${YOLO_ONNX_MODEL_PATH:-/app/weights/best.onnx}
+      ALPR_VOTE_WINDOW_SEC: ${ALPR_VOTE_WINDOW_SEC:-1.2}
+      ALPR_VOTE_MIN_FRAMES: ${ALPR_VOTE_MIN_FRAMES:-5}
+      ALPR_COOLDOWN_SEC: ${ALPR_COOLDOWN_SEC:-15}
+      SLOT_MISPARKED_IOU_THRESHOLD: ${SLOT_MISPARKED_IOU_THRESHOLD:-0.15}
+      CAMERA_HEARTBEAT_INTERVAL_SEC: ${CAMERA_HEARTBEAT_INTERVAL_SEC:-30}
+    ports:
+      - "${AI_SERVICE_PORT:-8000}:8000"
+    networks:
+      - alpr_net
+
+  # 6. Frontend Web Dashboard & Mobile PWA (Next.js App Router — TASK-05)
+  frontend:
+    build:
+      context: ../modules/frontend
+      dockerfile: Dockerfile
+    container_name: alpr_frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_started
+    environment:
+      PORT: ${FRONTEND_PORT:-3000}
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:4000/api/v1}
+      NEXT_PUBLIC_WS_URL: ${NEXT_PUBLIC_WS_URL:-http://localhost:4000/realtime}
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    networks:
+      - alpr_net
+
+networks:
+  alpr_net:
+    name: alpr_net
+    driver: bridge
+
+volumes:
+  postgres_data:
+  minio_data:

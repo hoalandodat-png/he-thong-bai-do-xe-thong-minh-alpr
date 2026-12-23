@@ -1,0 +1,228 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://smartparking.local/contracts/ws/socket-events.schema.json",
+  "title": "Socket.IO Rooms & Real-Time Events Contract",
+  "description": "Giao ước WebSocket (Socket.IO) giữa backend (NestJS Gateway) và frontend (Desktop Trực cổng & Mobile PWA Bảo vệ).",
+  "namespace": "/realtime",
+  "clientToServerEvents": {
+    "room:subscribe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rooms"],
+      "properties": {
+        "rooms": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^(gate:[0-9a-fA-F-]{36}|zone:[0-9a-fA-F-]{36}|ops:alerts)$"
+          },
+          "description": "3 loại room chuẩn: gate:{camera_id}, zone:{zone_id}, ops:alerts."
+        }
+      }
+    },
+    "room:unsubscribe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rooms"],
+      "properties": {
+        "rooms": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    }
+  },
+  "serverToClientEvents": {
+    "gate:entry": {
+      "room": "gate:{camera_id}",
+      "description": "Phát ngay khi có xe vào cổng thành công (< 300ms).",
+      "payload": {
+        "type": "object",
+        "required": [
+          "session_id",
+          "camera_id",
+          "plate_display",
+          "plate_normalized",
+          "plate_layout",
+          "vehicle_type",
+          "ocr_conf",
+          "is_monthly_pass",
+          "entry_at",
+          "entry_panorama_url",
+          "entry_crop_url",
+          "status"
+        ],
+        "properties": {
+          "session_id": { "type": "string", "format": "uuid" },
+          "camera_id": { "type": "string", "format": "uuid" },
+          "plate_display": { "type": "string" },
+          "plate_normalized": { "type": "string" },
+          "plate_layout": { "type": "string", "enum": ["1_LINE", "2_LINE"] },
+          "vehicle_type": { "type": "string", "enum": ["CAR", "MOTORBIKE"] },
+          "ocr_conf": { "type": "number" },
+          "is_monthly_pass": { "type": "boolean" },
+          "entry_at": { "type": "string", "format": "date-time" },
+          "entry_panorama_url": { "type": "string" },
+          "entry_crop_url": { "type": "string" },
+          "status": { "type": "string", "enum": ["PARKED"] }
+        }
+      }
+    },
+    "gate:exit": {
+      "room": "gate:{camera_id}",
+      "description": "Phát khi có xe dừng ở cổng ra (khớp tuyệt đối hoặc cần nhân viên xác nhận Fuzzy Match).",
+      "payload": {
+        "type": "object",
+        "required": [
+          "camera_id",
+          "match_type",
+          "detected_plate_display",
+          "detected_plate_normalized",
+          "exit_ocr_conf",
+          "exit_panorama_url",
+          "exit_crop_url",
+          "fuzzy_candidates"
+        ],
+        "properties": {
+          "camera_id": { "type": "string", "format": "uuid" },
+          "match_type": { "type": "string", "enum": ["EXACT", "FUZZY", "NONE"] },
+          "session_id": { "type": ["string", "null"], "format": "uuid" },
+          "incident_id": { "type": ["string", "null"], "format": "uuid" },
+          "detected_plate_display": { "type": "string" },
+          "detected_plate_normalized": { "type": "string" },
+          "exit_ocr_conf": { "type": "number" },
+          "fee_amount": { "type": ["integer", "null"] },
+          "is_monthly_pass": { "type": ["boolean", "null"] },
+          "entry_at": { "type": ["string", "null"], "format": "date-time" },
+          "entry_panorama_url": { "type": ["string", "null"] },
+          "entry_crop_url": { "type": ["string", "null"] },
+          "exit_panorama_url": { "type": "string" },
+          "exit_crop_url": { "type": "string" },
+          "exit_panorama_key": { "type": "string" },
+          "exit_crop_key": { "type": "string" },
+          "fuzzy_candidates": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+              "type": "object",
+              "required": [
+                "session_id",
+                "plate_display",
+                "plate_normalized",
+                "similarity_score",
+                "entry_at",
+                "entry_panorama_url",
+                "entry_crop_url"
+              ],
+              "properties": {
+                "session_id": { "type": "string", "format": "uuid" },
+                "plate_display": { "type": "string" },
+                "plate_normalized": { "type": "string" },
+                "similarity_score": { "type": "number", "minimum": 0, "maximum": 1 },
+                "entry_at": { "type": "string", "format": "date-time" },
+                "entry_panorama_url": { "type": "string" },
+                "entry_crop_url": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "gate:session-updated": {
+      "room": "gate:{camera_id}",
+      "description": "Phát khi nhân viên sửa biển số tay hoặc bấm chốt checkout mở barrier.",
+      "payload": {
+        "type": "object",
+        "required": ["session_id", "plate_display", "fee_amount", "status", "barrier_open"],
+        "properties": {
+          "session_id": { "type": "string", "format": "uuid" },
+          "plate_display": { "type": "string" },
+          "fee_amount": { "type": "integer" },
+          "status": { "type": "string", "enum": ["PARKED", "COMPLETED", "FLAGGED"] },
+          "barrier_open": { "type": "boolean" }
+        }
+      }
+    },
+    "zone:slots-updated": {
+      "room": "zone:{zone_id}",
+      "description": "Phát khi trạng thái ô đỗ trong khu vực thay đổi (EMPTY / OCCUPIED / MISPARKED).",
+      "payload": {
+        "type": "object",
+        "required": ["zone_id", "occupied_count", "misparked_count", "capacity", "occupancy_pct", "is_nearly_full", "slots"],
+        "properties": {
+          "zone_id": { "type": "string", "format": "uuid" },
+          "occupied_count": { "type": "integer" },
+          "misparked_count": { "type": "integer" },
+          "capacity": { "type": "integer" },
+          "occupancy_pct": { "type": "number" },
+          "is_nearly_full": { "type": "boolean" },
+          "slots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["slot_code", "status", "overlap_ratio"],
+              "properties": {
+                "slot_code": { "type": "string" },
+                "status": { "type": "string", "enum": ["EMPTY", "OCCUPIED", "MISPARKED"] },
+                "overlap_ratio": { "type": "number" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "incident:created": {
+      "room": "ops:alerts",
+      "description": "Phát cảnh báo sự cố mới (PLATE_MISMATCH, MISPARKED, OVERSTAY, CAMERA_OFFLINE) tới Dashboard và Mobile PWA của bảo vệ.",
+      "payload": {
+        "type": "object",
+        "required": ["id", "incident_type", "severity", "status", "title", "created_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "incident_type": { "type": "string", "enum": ["PLATE_MISMATCH", "OVERSTAY", "MISPARKED", "CAMERA_OFFLINE"] },
+          "severity": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
+          "status": { "type": "string", "enum": ["OPEN"] },
+          "zone_id": { "type": ["string", "null"], "format": "uuid" },
+          "camera_id": { "type": ["string", "null"], "format": "uuid" },
+          "slot_id": { "type": ["string", "null"], "format": "uuid" },
+          "session_id": { "type": ["string", "null"], "format": "uuid" },
+          "title": { "type": "string" },
+          "description": { "type": ["string", "null"] },
+          "evidence_url": { "type": ["string", "null"] },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      }
+    },
+    "incident:resolved": {
+      "room": "ops:alerts",
+      "description": "Phát ngay khi bảo vệ hoặc nhân viên đóng sự cố kèm ảnh hiện trường.",
+      "payload": {
+        "type": "object",
+        "required": ["id", "status", "resolved_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "status": { "type": "string", "enum": ["RESOLVED", "DISMISSED"] },
+          "resolution_note": { "type": ["string", "null"] },
+          "resolution_url": { "type": ["string", "null"] },
+          "resolved_by_user_id": { "type": ["string", "null"], "format": "uuid" },
+          "resolved_at": { "type": "string", "format": "date-time" }
+        }
+      }
+    },
+    "camera:status-changed": {
+      "room": "ops:alerts",
+      "description": "Phát khi camera chuyển sang OFFLINE (> 90s mất heartbeat) hoặc kết nối ONLINE trở lại.",
+      "payload": {
+        "type": "object",
+        "required": ["camera_id", "code", "status", "last_heartbeat_at"],
+        "properties": {
+          "camera_id": { "type": "string", "format": "uuid" },
+          "code": { "type": "string" },
+          "status": { "type": "string", "enum": ["ONLINE", "OFFLINE", "MAINTENANCE"] },
+          "last_heartbeat_at": { "type": ["string", "null"], "format": "date-time" }
+        }
+      }
+    }
+  }
+}

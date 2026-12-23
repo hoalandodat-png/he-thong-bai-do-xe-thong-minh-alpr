@@ -1,0 +1,18 @@
+{
+  "name": "Smart Parking ALPR & Giám Sát Vận Hành",
+  "short_name": "SmartParking",
+  "description": "Hệ thống trực cổng ALPR biển số Việt Nam, sơ đồ ô đỗ Polygon và tuần tra bảo vệ Mobile PWA",
+  "start_url": "/?tab=patrol",
+  "display": "standalone",
+  "background_color": "#090d16",
+  "theme_color": "#10b981",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+# 1. Khu vực nháp AI & Kho code mẫu (Bắt buộc theo kiến trúc 3-AI)
+_ai/sandbox/claude/*
+!_ai/sandbox/claude/.gitkeep
+_ai/sandbox/gemini/*
+!_ai/sandbox/gemini/.gitkeep
+_ai/sandbox/gpt/*
+!_ai/sandbox/gpt/.gitkeep
+
+references/*
+!references/.gitkeep
+
+# 2. Biến môi trường & Bí mật hệ thống
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# 3. Python / AI Service (FastAPI, ONNX, PaddleOCR, YOLO)
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+# Trọng số lớn & dữ liệu mẫu local (giữ thư mục weights/)
+*.pt
+*.pth
+*.onnx
+dataset/
+datasets/
+runs/
+
+# 4. Node.js / NestJS Backend & Next.js Frontend
+node_modules/
+dist/
+build/
+.next/
+out/
+.vercel/
+.turbo/
+.cache/
+coverage/
+next-env.d.ts
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.tsbuildinfo
+
+# 5. Docker Local Volumes, Tệp tạm, IDE & Hệ điều hành
+postgres_data/
+minio_data/
+tmp/
+temp/
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+desktop.ini
